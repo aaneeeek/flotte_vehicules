@@ -1,9 +1,10 @@
 """API du poste Super Administrateur : seul programme qui parle à PostgreSQL."""
+import secrets
 from datetime import date, datetime
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..db.models import Device, Journey, Maintenance, User, Vehicle
 from ..db.session import SessionLocal
+from . import media
 from . import security as sec
 from .push import notify
 
@@ -41,9 +43,13 @@ def super_admin(u: User = Depends(current)) -> User:
     return u
 
 
+BINARY_COLUMNS = {"image_data"}  # jamais dans le JSON : la photo se télécharge à part (GET /vehicles/{id}/image)
+
+
 def row(o) -> dict:
     return {c.name: (v.isoformat(sep=" ", timespec="minutes") if isinstance(v := getattr(o, c.name), datetime)
-                     else v.isoformat() if isinstance(v, date) else v) for c in o.__table__.columns}
+                     else v.isoformat() if isinstance(v, date) else v)
+            for c in o.__table__.columns if c.name not in BINARY_COLUMNS}
 
 
 def pub(u: User) -> dict:
@@ -174,25 +180,75 @@ def decide(uid: int, b: Decision, _: User = Depends(super_admin), s: Session = D
     return pub(u)
 
 
+def vehicle_out(v: Vehicle, s: Session) -> dict:
+    """Le véhicule + la date de sa prochaine intervention (planifiée ou en cours), utile aux fiches."""
+    nxt = s.scalar(select(func.min(Maintenance.planned_date)).where(Maintenance.vehicle_id == v.id, Maintenance.status != "TERMINEE"))
+    return row(v) | {"next_maintenance": nxt.isoformat() if nxt else None}
+
+
 @app.get("/vehicles")
 def vehicles(_: User = Depends(current), s: Session = Depends(db)):
-    return [row(v) for v in s.scalars(select(Vehicle).order_by(Vehicle.id))]
+    nxt = dict(s.execute(select(Maintenance.vehicle_id, func.min(Maintenance.planned_date))
+                         .where(Maintenance.status != "TERMINEE").group_by(Maintenance.vehicle_id)).all())
+    return [row(v) | {"next_maintenance": nxt[v.id].isoformat() if v.id in nxt else None}
+            for v in s.scalars(select(Vehicle).order_by(Vehicle.id))]
 
 
 @app.post("/vehicles", status_code=201)
 def add_vehicle(b: VehicleIn, _: User = Depends(current), s: Session = Depends(db)):
-    v = Vehicle(**b.model_dump())
+    v = Vehicle(**b.model_dump(), image_url=media.DEFAULT_IMAGE[b.vtype])  # tout véhicule a une photo dès sa création
     s.add(v)
     s.commit()
-    return row(v)
+    return vehicle_out(v, s)
 
 
 @app.put("/vehicles/{vid}")
 def update_vehicle(vid: int, b: VehicleIn, _: User = Depends(current), s: Session = Depends(db)):
     v = get_or_404(s, Vehicle, vid)
+    if v.image_url == media.DEFAULT_IMAGE[v.vtype]:  # photo par défaut : elle suit le changement de type
+        v.image_url = media.DEFAULT_IMAGE[b.vtype]
     apply(v, b)
     s.commit()
-    return row(v)
+    return vehicle_out(v, s)
+
+
+@app.get("/vehicles/{vid}/image")
+def vehicle_image(vid: int, _: User = Depends(current), s: Session = Depends(db)):
+    """Octets de la photo : lue dans la base (photo envoyée) ou téléchargée puis mise en cache sur le serveur."""
+    v = get_or_404(s, Vehicle, vid)
+    if v.image_url.startswith(media.UPLOAD_PREFIX):
+        data, mime = v.image_data, media.sniff(v.image_data or b"")
+    else:
+        try:
+            data, mime = media.load(v.image_url)
+        except media.MediaError as e:
+            raise HTTPException(404, str(e))
+    if not data or not mime:
+        raise HTTPException(404, "Photo introuvable")
+    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.put("/vehicles/{vid}/image")
+async def set_vehicle_image(vid: int, request: Request, _: User = Depends(current), s: Session = Depends(db)):
+    """Remplace la photo : le corps de la requête est le fichier image (JPEG, PNG, WebP ou GIF)."""
+    data = await request.body()
+    if len(data) > media.MAX_BYTES:
+        raise HTTPException(413, "Image trop volumineuse (8 Mo maximum)")
+    if not media.sniff(data):
+        raise HTTPException(415, "Format d'image non pris en charge (JPEG, PNG, WebP ou GIF)")
+    v = get_or_404(s, Vehicle, vid)
+    v.image_url, v.image_data = media.UPLOAD_PREFIX + secrets.token_hex(6), data  # nouveau jeton : les postes rechargent la photo
+    s.commit()
+    return vehicle_out(v, s)
+
+
+@app.delete("/vehicles/{vid}/image")
+def reset_vehicle_image(vid: int, _: User = Depends(current), s: Session = Depends(db)):
+    """Revient à la photo par défaut du type de véhicule."""
+    v = get_or_404(s, Vehicle, vid)
+    v.image_url, v.image_data = media.DEFAULT_IMAGE[v.vtype], None
+    s.commit()
+    return vehicle_out(v, s)
 
 
 @app.delete("/vehicles/{vid}")

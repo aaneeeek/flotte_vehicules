@@ -1,144 +1,89 @@
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLineEdit, QMessageBox, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
-from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QMessageBox, QScrollArea, QVBoxLayout, QWidget
 
 from ...network.client import ApiError
-from .. import icons, theme
-from ..dialogs import FormDialog
-from ..widgets import STATUS, button, label
+from ..widgets import ChipBar, DataTable, button, header, search_box
 
 
-class TablePage(QWidget):
-    """Page liste : titre, recherche, tableau alimenté par l'API, ajout, modification, suppression
-    et actions sur la ligne choisie. Sans `fields`, la page est en lecture seule."""
-    title = subtitle = endpoint = add_label = edit_label = ""
-    columns: tuple = ()      # (clé, libellé)
-    fields: tuple = ()       # formulaire d'ajout (voir FormDialog)
-    edit_fields: tuple = ()  # formulaire de modification (par défaut : le même que l'ajout)
-    actions: tuple = ()      # (libellé, icône, nom de méthode)
+class Page(QScrollArea):
+    """Page défilante. `ctx` donne accès à l'API (ctx.api), aux photos (ctx.images) et à la navigation (ctx.window)."""
 
-    def __init__(self, api, subtitle: str | None = None):
+    def __init__(self, ctx):
         super().__init__()
-        self.api, self.rows = api, []
-        v = QVBoxLayout(self)
-        v.setContentsMargins(32, 28, 32, 28)
-        v.setSpacing(16)
-        head = QHBoxLayout()
-        t = QVBoxLayout()
-        t.addWidget(label(self.title, "h1"))
-        t.addWidget(label(subtitle or self.subtitle, "muted"))
-        head.addLayout(t)
-        head.addStretch()
-        for text, ic, method in self.actions:
-            b = button(text, "ghost", ic)
-            b.clicked.connect(lambda _=False, m=method: self.run_action(m))
-            head.addWidget(b)
-        if self.fields:
-            for text, kind, ic, method in (("Modifier", "ghost", "edit", self.edit), ("Supprimer", "danger", "trash", self.remove)):
-                b = button(text, kind, ic)
-                b.clicked.connect(lambda _=False, m=method: m())
-                head.addWidget(b)
-            b = button(self.add_label, "primary", "plus")
-            b.clicked.connect(self.add)
-            head.addWidget(b)
-        v.addLayout(head)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Rechercher")
-        self.search.addAction(icons.icon("search", theme.MUTED, 18), QLineEdit.LeadingPosition)
-        self.search.setMaximumWidth(340)
-        self.search.textChanged.connect(self.filter)
-        v.addWidget(self.search)
-        self.table = QTableWidget(0, len(self.columns))
-        self.table.setHorizontalHeaderLabels([c[1] for c in self.columns])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table.setShowGrid(False)
-        if self.fields:
-            self.table.doubleClicked.connect(lambda *_: self.edit())
-        v.addWidget(self.table)
+        self.ctx = ctx
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(self.horizontalScrollBarPolicy().ScrollBarAlwaysOff)
+        body = QWidget()
+        body.setObjectName("pagebody")
+        self.v = QVBoxLayout(body)
+        self.v.setContentsMargins(32, 28, 32, 28)
+        self.v.setSpacing(18)
+        self.setWidget(body)
 
-    def error(self, e):
+    def fail(self, e) -> None:
         QMessageBox.warning(self, "Erreur", str(e))
 
-    def refresh(self):
+    def refresh(self) -> None:  # appelée à chaque affichage de la page
+        pass
+
+
+class ListPage(Page):
+    """Page liste : en-tête, recherche, filtres en pastilles et tableau. Les sous-classes fournissent les colonnes
+    et les hooks load / cells / haystack / keep / on_add / summary."""
+    title = subtitle = add_label = ""
+    search_hint = "Rechercher"
+    chips: list = []
+    columns: list = []
+    empty = "Aucun résultat"
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        self.rows: list = []
+        add = None
+        if self.add_label:
+            add = button(self.add_label, "primary", "plus")
+            add.clicked.connect(self.on_add)
+        self.head = header(self.title, self.subtitle, *([add] if add else []))
+        self.v.addLayout(self.head)
+        bar = QHBoxLayout()
+        bar.setSpacing(14)
+        self.search = search_box(self.search_hint)
+        self.search.textChanged.connect(self.render)
+        bar.addWidget(self.search)
+        self.chipbar = None
+        if self.chips:
+            self.chipbar = ChipBar(self.chips)
+            self.chipbar.changed.connect(self.render)
+            bar.addWidget(self.chipbar, 1)
+        else:
+            bar.addStretch()
+        self.v.addLayout(bar)
+        self.table = DataTable(self.columns)
+        self.v.addWidget(self.table)
+        self.v.addStretch()
+
+    # hooks
+    def load(self) -> list: raise NotImplementedError
+    def cells(self, row) -> list: raise NotImplementedError
+    def haystack(self, row) -> str: return ""
+    def keep(self, row, chip: str) -> bool: return True
+    def on_add(self) -> None: pass
+    def summary(self) -> str: return self.subtitle
+
+    def refresh(self) -> None:
         try:
-            self.rows = self.api.get(self.endpoint)
+            self.rows = self.load()
         except ApiError as e:
-            return self.error(e)
-        self.table.setRowCount(len(self.rows))
-        for r, row in enumerate(self.rows):
-            for c, (key, _) in enumerate(self.columns):
-                val = row.get(key)
-                color, text = STATUS.get(val, (None, "" if val is None else str(val)))
-                it = QTableWidgetItem(text)
-                if color:
-                    it.setForeground(QColor(color))
-                    f = it.font()
-                    f.setBold(True)
-                    it.setFont(f)
-                self.table.setItem(r, c, it)
-        self.filter(self.search.text())
+            return self.fail(e)
+        self.head.subtitle.setText(self.summary())
+        self.render()
 
-    def filter(self, text: str):
-        text = text.lower()
-        for r in range(self.table.rowCount()):
-            hay = " ".join(self.table.item(r, c).text() for c in range(self.table.columnCount())).lower()
-            self.table.setRowHidden(r, text not in hay)
+    def render(self, *_) -> None:
+        text = self.search.text().strip().lower()
+        chip = self.chipbar.key if self.chipbar else ""
+        shown = [r for r in self.rows if self.keep(r, chip) and text in self.haystack(r).lower()]
+        self.table.set_rows([self.cells(r) for r in shown], self.empty)
 
-    def selected(self):
-        r = self.table.currentRow()
-        return self.rows[r] if 0 <= r < len(self.rows) else None
-
-    def need_selection(self):
-        QMessageBox.information(self, "Sélection", "Choisissez d'abord une ligne dans le tableau.")
-
-    def add(self):
-        try:
-            d = FormDialog(self.add_label, self.fields, self.api, self)
-            if d.exec():
-                self.api.post(self.endpoint, d.values())
-                self.refresh()
-        except ApiError as e:
-            self.error(e)
-
-    def edit(self):
-        row = self.selected()
-        if not row:
-            return self.need_selection()
-        try:
-            d = FormDialog(self.edit_label or "Modifier", self.edit_fields or self.fields, self.api, self, initial=row)
-            if d.exec():
-                self.api.put(f"{self.endpoint}/{row['id']}", d.values())
-                self.refresh()
-        except ApiError as e:
-            self.error(e)
-
-    def remove(self):
-        row = self.selected()
-        if not row:
-            return self.need_selection()
-        box = QMessageBox(QMessageBox.Question, "Supprimer", "Supprimer la ligne sélectionnée ?\nCette action est définitive.",
-                          QMessageBox.Yes | QMessageBox.No, self)
-        box.button(QMessageBox.Yes).setText("Supprimer")
-        box.button(QMessageBox.No).setText("Annuler")
-        box.setDefaultButton(QMessageBox.No)
-        if box.exec() != QMessageBox.Yes:
-            return
-        try:
-            self.api.delete(f"{self.endpoint}/{row['id']}")
+    def changed(self, ok: bool) -> None:
+        if ok:
             self.refresh()
-        except ApiError as e:
-            self.error(e)
-
-    def run_action(self, method: str):
-        row = self.selected()
-        if not row:
-            return self.need_selection()
-        try:
-            getattr(self, method)(row)
-            self.refresh()
-        except ApiError as e:
-            self.error(e)

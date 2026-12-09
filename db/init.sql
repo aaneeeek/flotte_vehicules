@@ -44,9 +44,14 @@ CREATE TABLE IF NOT EXISTS vehicles (
     year    INTEGER     NOT NULL,
     mileage INTEGER     NOT NULL DEFAULT 0,
     status  VARCHAR(20) NOT NULL DEFAULT 'EN_SERVICE',
+    -- Photo obligatoire : adresse https://..., « wikipedia:<Article> » (photo principale de l'article)
+    -- ou « upload:<jeton> » (photo envoyée depuis un poste, stockée dans image_data).
+    image_url  VARCHAR(500) NOT NULL,
+    image_data BYTEA,
     CONSTRAINT vehicles_plate_key  UNIQUE (plate),
     CONSTRAINT vehicles_vtype_check  CHECK (vtype  IN ('camion', 'pickup', 'jeep', 'fourgon', 'berline')),
-    CONSTRAINT vehicles_status_check CHECK (status IN ('EN_SERVICE', 'EN_MAINTENANCE', 'EN_PANNE'))
+    CONSTRAINT vehicles_status_check CHECK (status IN ('EN_SERVICE', 'EN_MAINTENANCE', 'EN_PANNE')),
+    CONSTRAINT vehicles_image_check  CHECK ((substr(image_url, 1, 7) = 'upload:') = (image_data IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS maintenances (
@@ -73,17 +78,21 @@ CREATE INDEX IF NOT EXISTS ix_journeys_vehicle_id ON journeys (vehicle_id);
 
 -- 2. Données d'exemple -------------------------------------------------------
 
-INSERT INTO vehicles (plate, model, vtype, year, mileage, status) VALUES
-    ('LT 101 AA', 'Mercedes Actros 1845',   'camion',  2019, 215400, 'EN_SERVICE'),
-    ('LT 102 AB', 'Isuzu NQR 500',          'camion',  2021,  98300, 'EN_SERVICE'),
-    ('LT 203 CD', 'Toyota Hilux',           'pickup',  2022,  64200, 'EN_SERVICE'),
-    ('CE 204 CE', 'Ford Ranger',            'pickup',  2020, 131800, 'EN_MAINTENANCE'),
-    ('LT 305 EF', 'Toyota Land Cruiser 79', 'jeep',    2018, 187600, 'EN_SERVICE'),
-    ('CE 306 EG', 'Mitsubishi Pajero',      'jeep',    2017, 224900, 'EN_PANNE'),
-    ('LT 407 GH', 'Renault Master',         'fourgon', 2021,  72100, 'EN_SERVICE'),
-    ('LT 408 GJ', 'Peugeot Boxer',          'fourgon', 2020, 109500, 'EN_SERVICE'),
-    ('CE 509 JK', 'Toyota Corolla',         'berline', 2023,  28700, 'EN_SERVICE'),
-    ('LT 510 JL', 'Hyundai Elantra',        'berline', 2022,  45300, 'EN_SERVICE')
+-- Photos : le serveur les télécharge une seule fois (Wikimedia Commons / Wikipédia, images libres de droits),
+-- les garde en cache et les distribue aux postes. Hors ligne, une illustration du type de véhicule s'affiche.
+INSERT INTO vehicles (plate, model, vtype, year, mileage, status, image_url) VALUES
+    ('LT 101 AA', 'Mercedes Actros 1845',   'camion',  2019, 215400, 'EN_SERVICE',
+        'https://commons.wikimedia.org/wiki/Special:FilePath/Actros182201.jpg?width=500'),
+    ('LT 102 AB', 'Isuzu NQR 500',          'camion',  2021,  98300, 'EN_SERVICE',     'wikipedia:Isuzu_N-Series'),
+    ('LT 203 CD', 'Toyota Hilux',           'pickup',  2022,  64200, 'EN_SERVICE',
+        'https://commons.wikimedia.org/wiki/Special:FilePath/2016_Toyota_HiLux_Invincible_D-4D_4WD_2.4_Front.jpg?width=500'),
+    ('CE 204 CE', 'Mitsubishi L200',        'pickup',  2020, 131800, 'EN_MAINTENANCE', 'wikipedia:Mitsubishi_Triton'),
+    ('LT 305 EF', 'Toyota Land Cruiser 79', 'jeep',    2018, 187600, 'EN_SERVICE',     'wikipedia:Toyota_Land_Cruiser_(J70)'),
+    ('CE 306 EG', 'Mitsubishi Pajero',      'jeep',    2017, 224900, 'EN_PANNE',       'wikipedia:Mitsubishi_Pajero'),
+    ('LT 407 GH', 'Renault Master',         'fourgon', 2021,  72100, 'EN_SERVICE',     'wikipedia:Renault_Master'),
+    ('LT 408 GJ', 'Peugeot Boxer',          'fourgon', 2020, 109500, 'EN_SERVICE',     'wikipedia:Peugeot_Boxer'),
+    ('CE 509 JK', 'Toyota Corolla',         'berline', 2023,  28700, 'EN_SERVICE',     'wikipedia:Toyota_Corolla'),
+    ('LT 510 JL', 'Hyundai Elantra',        'berline', 2022,  45300, 'EN_SERVICE',     'wikipedia:Hyundai_Elantra')
 ON CONFLICT (plate) DO NOTHING;
 
 -- Maintenances : une terminée, une en cours (véhicule en maintenance), le reste planifié.

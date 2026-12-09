@@ -1,7 +1,7 @@
 """Tables de la base. db/init.sql doit rester identique à ce fichier (mêmes noms, colonnes et contraintes)."""
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, LargeBinary, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 ROLES = ("SUPER_ADMIN", "ADMIN")
@@ -43,10 +43,15 @@ class Device(Base):
     last_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
 
+# Règle de cohérence de la photo : image_url vaut « upload:<jeton> » si et seulement si la photo est stockée dans image_data.
+IMAGE_CHECK = "(substr(image_url, 1, 7) = 'upload:') = (image_data IS NOT NULL)"
+
+
 class Vehicle(Base):
     __tablename__ = "vehicles"
     __table_args__ = (CheckConstraint(_in("vtype", VEHICLE_TYPES), name="vehicles_vtype_check"),
-                      CheckConstraint(_in("status", VEHICLE_STATUS), name="vehicles_status_check"))
+                      CheckConstraint(_in("status", VEHICLE_STATUS), name="vehicles_status_check"),
+                      CheckConstraint(IMAGE_CHECK, name="vehicles_image_check"))
     id: Mapped[int] = mapped_column(primary_key=True)
     plate: Mapped[str] = mapped_column(String(20), unique=True)
     model: Mapped[str] = mapped_column(String(80))
@@ -54,6 +59,10 @@ class Vehicle(Base):
     year: Mapped[int]
     mileage: Mapped[int] = mapped_column(default=0)
     status: Mapped[str] = mapped_column(String(20), default="EN_SERVICE")  # EN_SERVICE | EN_MAINTENANCE | EN_PANNE
+    # Photo, obligatoire : « https://... » (adresse directe), « wikipedia:<Article> » (photo principale de l'article)
+    # ou « upload:<jeton> » (photo envoyée depuis un poste, stockée dans image_data). Voir flotv/server/media.py.
+    image_url: Mapped[str] = mapped_column(String(500))
+    image_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
 
 
 class Maintenance(Base):

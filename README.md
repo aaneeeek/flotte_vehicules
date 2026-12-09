@@ -14,7 +14,8 @@ scripts/run_superuser.sh                          # 1. crée le Super Administra
 scripts/run_client.sh 1                           # 2. appareil client1 sur le port 9001
 scripts/run_client.sh 2                           # 3. appareil client2 sur le port 9002
 ```
-`start_db` crée `.env` à partir de `.env.example` s'il n'existe pas, puis lance PostgreSQL dans Docker.
+Le fichier `.env` est facultatif : sans lui, les valeurs par défaut s'appliquent (`DB_PORT=5433`, base `flotv`, etc.).
+`start_db` lance PostgreSQL dans Docker.
 Sous Windows, utilisez les fichiers `.bat` du dossier `scripts`.
 
 ### Base de données
@@ -33,6 +34,25 @@ docker compose down -v          # efface la base (et rejoue db/init.sql au proch
 rm -rf ~/.flot_v                # Windows : supprimer le dossier %USERPROFILE%\.flot_v
 ```
 Les deux sont nécessaires : sinon l'appareil se croit encore Super Administrateur alors que la base est vide.
+
+### Photos des véhicules
+Chaque véhicule a une photo (colonne `vehicles.image_url`, obligatoire). Trois formes de référence :
+`https://...` (image en ligne), `wikipedia:<Article>` (photo principale de l'article Wikipédia) ou `upload:<jeton>`
+(photo envoyée depuis un poste avec « Choisir une photo », stockée dans la colonne `image_data`).
+- Seul le **serveur** télécharge les photos en ligne, une seule fois, puis les garde en cache (`~/.flot_v/media`).
+  Les autres postes les reçoivent par l'API : ils n'ont jamais besoin d'Internet.
+- Sans Internet ou si une photo est introuvable, une illustration du type de véhicule s'affiche : aucun véhicule sans image.
+- Un véhicule créé sans photo reçoit la photo par défaut de son type (`DEFAULT_IMAGE` dans `flotv/server/media.py`).
+- Les photos des données d'exemple viennent de Wikimedia Commons et Wikipédia (licences libres, attribution sur les pages
+  de ces images). Pour la présentation finale, remplacez-les par vos propres photos depuis l'application.
+- Une base créée avant les photos est mise à niveau **automatiquement** au démarrage du serveur (colonnes ajoutées,
+  photo par défaut selon le type pour les véhicules existants). Rien à faire, rien n'est perdu.
+
+### Couleurs de l'application
+Toutes les couleurs viennent de **deux valeurs** au début de `flotv/ui/theme.py` : `PRIMARY` et `PRIMARY_DARK`
+(ou `FLOTV_PRIMARY=#0E9F6E` et `FLOTV_PRIMARY_DARK=#047857` dans un fichier `.env`, sans toucher au code). Les fonds, bordures, textes, pastilles,
+ombres, icônes, graphiques et illustrations de véhicules en sont déduits. Les couleurs d'état (vert, orange, rouge)
+restent indépendantes pour garder leur sens.
 
 ## Comment la simulation fonctionne
 - Le serveur écoute sur **une seule adresse** (`127.0.0.1:8765`) et reste le seul programme qui parle à PostgreSQL.
