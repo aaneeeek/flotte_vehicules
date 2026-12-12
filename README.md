@@ -80,3 +80,17 @@ pytest                                    # API sur une base SQLite temporaire, 
 FLOTV_TEST_DATABASE_URL=postgresql+psycopg://flotv:flotv_dev@127.0.0.1:5433/flotv_test pytest   # sur PostgreSQL
 ```
 La variable `FLOTV_TEST_DATABASE_URL` doit désigner une base **jetable** : ses tables sont supprimées à chaque test.
+
+## Rapports de tests
+
+Rédigés par le testeur (NelyNawa) à destination du chef de projet. Rejouer les tests : `pytest -v`.
+
+| N° | Version testée | Résultat | Rapport |
+|---|---|---|---|
+| 1 | 01/12/2026 (6c148e9) | 51 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_01_2026-12-01.pdf) / [MD](tests/rapports/RAPPORT_01_2026-12-01.md) |
+
+| 2 | 02/12/2026 (262cc9b) | 51 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_02_2026-12-02.pdf) / [MD](tests/rapports/RAPPORT_02_2026-12-02.md) |
+
+| 3 | 09/12/2026 (15072a2) | 75 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_03_2026-12-09.pdf) / [MD](tests/rapports/RAPPORT_03_2026-12-09.md) |
+
+| 4 | 12/12/2026 (synthèse, main) | 75 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_04_2026-12-12.pdf) / [MD](tests/rapports/RAPPORT_04_2026-12-12.md) |
