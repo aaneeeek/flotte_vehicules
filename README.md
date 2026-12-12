@@ -88,3 +88,5 @@ Rédigés par le testeur (NelyNawa) à destination du chef de projet. Rejouer le
 | N° | Version testée | Résultat | Rapport |
 |---|---|---|---|
 | 1 | 01/12/2026 (6c148e9) | 51 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_01_2026-12-01.pdf) / [MD](tests/rapports/RAPPORT_01_2026-12-01.md) |
+
+| 2 | 02/12/2026 (262cc9b) | 51 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_02_2026-12-02.pdf) / [MD](tests/rapports/RAPPORT_02_2026-12-02.md) |
