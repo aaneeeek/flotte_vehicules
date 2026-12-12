@@ -92,3 +92,5 @@ Rédigés par le testeur (NelyNawa) à destination du chef de projet. Rejouer le
 | 2 | 02/12/2026 (262cc9b) | 51 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_02_2026-12-02.pdf) / [MD](tests/rapports/RAPPORT_02_2026-12-02.md) |
 
 | 3 | 09/12/2026 (15072a2) | 75 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_03_2026-12-09.pdf) / [MD](tests/rapports/RAPPORT_03_2026-12-09.md) |
+
+| 4 | 12/12/2026 (synthèse, main) | 75 réussis, 1 anomalie | [PDF](tests/rapports/RAPPORT_04_2026-12-12.pdf) / [MD](tests/rapports/RAPPORT_04_2026-12-12.md) |
